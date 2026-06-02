@@ -74,7 +74,6 @@ server.registerTool(
       strokeWidth: z.number().optional().describe("Толщина рамки"),
       link: z.string().optional().describe("Ссылка ([[WikiLink]] или URL)"),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional(), error: z.string().optional() }
   },
   async ({ x, y, width, height, text, backgroundColor, strokeColor, strokeWidth, link }) => {
     const result = await sendToObsidian("addRect", {
@@ -99,7 +98,6 @@ server.registerTool(
       fontSize: z.number().optional().describe("Размер шрифта"),
       textAlign: z.enum(["left", "center", "right"]).optional().describe("Выравнивание"),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional() }
   },
   async ({ x, y, text, fontSize, textAlign }) => {
     const result = await sendToObsidian("addText", { x, y, text, fontSize, textAlign });
@@ -123,7 +121,6 @@ server.registerTool(
       text: z.string().optional(),
       backgroundColor: z.string().optional(),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional() }
   },
   async (params) => {
     const result = await sendToObsidian("addEllipse", params);
@@ -147,7 +144,6 @@ server.registerTool(
       text: z.string().optional(),
       backgroundColor: z.string().optional(),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional() }
   },
   async (params) => {
     const result = await sendToObsidian("addDiamond", params);
@@ -175,7 +171,6 @@ server.registerTool(
       endArrowhead: z.enum(["arrow", "dot", "bar", "triangle"]).optional().describe("Тип наконечника"),
       elbowed: z.boolean().optional().describe("Угловатая стрелка"),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional() }
   },
   async (params) => {
     const result = await sendToObsidian("addArrow", params);
@@ -200,7 +195,6 @@ server.registerTool(
       endArrowHead: z.enum(["none", "arrow", "dot", "bar"]).optional(),
       numberOfPoints: z.number().optional().describe("Количество узлов маршрутизации"),
     },
-    outputSchema: { success: z.boolean(), id: z.string().optional() }
   },
   async (params) => {
     const result = await sendToObsidian("connectObjects", params);
@@ -242,7 +236,6 @@ server.registerTool(
       frameId: z.string().nullable().optional(),
       index: z.string().optional(),
     },
-    outputSchema: { success: z.boolean(), error: z.string().optional() }
   },
   async (params) => {
     const result = await sendToObsidian("updateElement", params);
@@ -261,7 +254,6 @@ server.registerTool(
     inputSchema: {
       id: z.string().describe("ID элемента для удаления"),
     },
-    outputSchema: { success: z.boolean() }
   },
   async ({ id }) => {
     const result = await sendToObsidian("deleteElement", { id });
@@ -280,7 +272,6 @@ server.registerTool(
     inputSchema: {
       includeText: z.boolean().optional().describe("Включить текст элементов"),
     },
-    outputSchema: { elements: z.array(z.object({ id: z.string(), type: z.string(), text: z.string().optional() })) }
   },
   async ({ includeText }) => {
     const result = await sendToObsidian("getElements", { includeText });
@@ -299,7 +290,6 @@ server.registerTool(
     inputSchema: {
       id: z.string().describe("ID элемента"),
     },
-    outputSchema: { element: z.object({}).passthrough().optional() }
   },
   async ({ id }) => {
     const result = await sendToObsidian("getElement", { id });
@@ -318,7 +308,6 @@ server.registerTool(
     inputSchema: {
       query: z.string().describe("Текст для поиска"),
     },
-    outputSchema: { elements: z.array(z.object({ id: z.string(), text: z.string() })) }
   },
   async ({ query }) => {
     const result = await sendToObsidian("searchElements", { query });
@@ -351,7 +340,6 @@ server.registerTool(
         elbowed: z.boolean().optional(),
       })).optional().describe("Связи между блоками"),
     },
-    outputSchema: { success: z.boolean(), blockIds: z.array(z.string()).optional() }
   },
   async ({ title, blocks, connections }) => {
     const result = await sendToObsidian("buildDiagram", { title, blocks, connections });
@@ -370,7 +358,6 @@ server.registerTool(
     title: "Очистить доску",
     description: "Удаляет все элементы с доски",
     inputSchema: {},
-    outputSchema: { success: z.boolean() }
   },
   async () => {
     const result = await sendToObsidian("clearBoard");
@@ -389,7 +376,6 @@ server.registerTool(
     inputSchema: {
       target: z.enum(["first", "active"]).describe("first — первая открытая, active — текущая"),
     },
-    outputSchema: { success: z.boolean() }
   },
   async ({ target }) => {
     const result = await sendToObsidian("setView", { target });
