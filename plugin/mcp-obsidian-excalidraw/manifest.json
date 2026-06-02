@@ -1,0 +1,10 @@
+{
+  "id": "mcp-obsidian-excalidraw",
+  "name": "MCP Obsidian Excalidraw",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Bridge that lets an MCP server (and an LLM) control the Excalidraw Automate API inside Obsidian.",
+  "author": "MultiUpGame",
+  "authorUrl": "https://github.com/MultiUpGame",
+  "isDesktopOnly": true
+}

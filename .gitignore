@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+
+# Збережені налаштування плагіна / користувача
+data.json
+.DS_Store
+
+# Артефакт збірки лишаємо в репо (main.js у plugin/), а sourcemap — ні
+plugin/excalidraw-mcp-bridge/main.js.map
