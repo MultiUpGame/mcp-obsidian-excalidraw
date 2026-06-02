@@ -84,6 +84,15 @@ class ExcalidrawMCPBridgePlugin extends obsidian.Plugin {
                     return;
                 }
                 console.log("✅ ExcalidrawAutomate подключен");
+                console.log("📋 Доступные методы EA:", Object.keys(this.ea).filter(k => typeof this.ea[k] === 'function').join(", "));
+                // Инициализируем view
+                try {
+                    this.ea.setView("first");
+                    console.log("✅ View установлен на 'first'");
+                }
+                catch (e) {
+                    console.error("❌ Не удалось установить view:", e);
+                }
                 this.startHttpServer();
             }));
         });
@@ -149,269 +158,556 @@ class ExcalidrawMCPBridgePlugin extends obsidian.Plugin {
             }
         });
     }
-    getState() {
-        var _a, _b;
-        const els = ((_b = (_a = this.ea).getViewElements) === null || _b === void 0 ? void 0 : _b.call(_a)) || [];
-        return { success: true, elements: els.filter((e) => !e.isDeleted) };
+    refresh(p) {
+        return __awaiter(this, void 0, void 0, function* () {
+            var _a, _b, _c, _d;
+            try {
+                const view = this.getView();
+                if (view) {
+                    // Чекаємо 1 секунду, щоб зміни точно збереглися на диск
+                    yield new Promise(r => setTimeout(r, 1000));
+                    // 1. Примусово зберігаємо ще раз
+                    try {
+                        yield ((_b = (_a = view).save) === null || _b === void 0 ? void 0 : _b.call(_a));
+                    }
+                    catch (e) { }
+                    // 2. Чекаємо ще трохи
+                    yield new Promise(r => setTimeout(r, 300));
+                    // 3. Перебудовуємо view
+                    try {
+                        (_d = (_c = view.leaf).rebuildView) === null || _d === void 0 ? void 0 : _d.call(_c);
+                    }
+                    catch (e) { }
+                }
+                return { success: true };
+            }
+            catch (e) {
+                return { success: false, error: e.message };
+            }
+        });
+    }
+    getView() {
+        var _a;
+        // Спочатку встановлюємо view через EA
+        try {
+            this.ea.setView("first");
+        }
+        catch (e) { }
+        // Шукаємо через workspace leaves
+        const leaves = this.app.workspace.getLeavesOfType("excalidraw");
+        if (leaves && leaves.length > 0) {
+            const view = leaves[0].view;
+            if (view)
+                return view;
+        }
+        // Фоллбэк: через EA targetView
+        if ((_a = this.ea) === null || _a === void 0 ? void 0 : _a.targetView)
+            return this.ea.targetView;
+        return null;
+    }
+    getExcalidrawRef() {
+        const view = this.getView();
+        if (!view)
+            return null;
+        return view.excalidrawAPI || null;
+    }
+    _save() {
+        setTimeout(() => {
+            var _a, _b;
+            try {
+                const view = this.getView();
+                if (view)
+                    (_b = (_a = view).save) === null || _b === void 0 ? void 0 : _b.call(_a);
+            }
+            catch (e) { }
+        }, 300);
     }
     addRect(p) {
-        const id = this.uid();
-        const w = p.width || 150, h = p.height || 60;
-        const rect = this.makeEl("rectangle", p.x, p.y, w, h);
-        rect.backgroundColor = p.backgroundColor || "#74c0fc";
-        rect.strokeColor = p.strokeColor || "#1e1e1e";
-        rect.strokeWidth = p.strokeWidth || 2;
-        rect.roundness = { type: 3, value: 12 };
-        rect.boundElements = [];
-        if (p.text) {
-            const tid = this.uid();
-            rect.boundElements.push({ type: "text", id: tid });
-            this.ea.addElementsToView([this.makeText(tid, p.x, p.y, w, p.text, id)], false, false);
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const id = this.uid();
+            const w = p.width || 150, h = p.height || 60;
+            const fs = p.fontSize || 16;
+            const rect = {
+                id, type: "rectangle", x: p.x, y: p.y, width: w, height: h, angle: 0,
+                strokeColor: p.strokeColor || "#1e1e1e", backgroundColor: p.backgroundColor || "#74c0fc",
+                fillStyle: "solid", strokeWidth: p.strokeWidth || 2, strokeStyle: "solid",
+                roughness: 0, opacity: 100, groupIds: [], frameId: null, index: "aZ",
+                roundness: { type: 3, value: 12 },
+                seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                isDeleted: false, boundElements: [], updated: Date.now(), link: null, locked: false
+            };
+            if (p.text) {
+                const tid = this.uid();
+                rect.boundElements = [{ type: "text", id: tid }];
+                elements.push(rect); // Спочатку rect щоб containerId вказував на існуючий елемент
+                const fs = p.fontSize || 16;
+                const textEl = {
+                    id: tid, type: "text", x: p.x, y: p.y + (h - fs * 1.25) / 2, width: w, height: fs * 1.25, angle: 0,
+                    strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+                    strokeWidth: 1, strokeStyle: "solid", roughness: 1, opacity: 100,
+                    groupIds: [], frameId: null, index: "aZV", roundness: null,
+                    seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                    isDeleted: false, boundElements: null, updated: Date.now(), locked: false, link: null,
+                    text: p.text, rawText: p.text, fontSize: fs, fontFamily: 5,
+                    textAlign: "center", verticalAlign: "middle", containerId: id,
+                    originalText: p.text, autoResize: true, lineHeight: 1.25
+                };
+                elements.push(textEl);
+            }
+            else {
+                elements.push(rect);
+            }
+            excAPI.updateScene({ elements });
+            this._save();
+            return { success: true, id };
         }
-        this.ea.addElementsToView([rect], false, false);
-        this.ea.addElementsToView(false, true);
-        return { success: true, id };
+        catch (e) {
+            return { success: false, error: e.message };
+        }
+    }
+    getState() {
+        var _a;
+        try {
+            this.ea.setView("active");
+            const leaves = this.app.workspace.getLeavesOfType("excalidraw");
+            if (leaves && leaves.length > 0) {
+                const view = leaves[0].view;
+                // Правильний ref — excalidrawAPI (не excalidrawAPI!)
+                const excAPI = view.excalidrawAPI;
+                if (excAPI) {
+                    const elements = ((_a = excAPI.getSceneElements) === null || _a === void 0 ? void 0 : _a.call(excAPI)) || [];
+                    return { success: true, elements: elements.filter((e) => !e.isDeleted) };
+                }
+            }
+            return { success: true, elements: [] };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
+    }
+    getView() {
+        try {
+            this.ea.setView("active");
+        }
+        catch (e) { }
+        const leaves = this.app.workspace.getLeavesOfType("excalidraw");
+        if (leaves && leaves.length > 0)
+            return leaves[0].view;
+        return null;
+    }
+    getExcalidrawAPI() {
+        const view = this.getView();
+        if (!view)
+            return null;
+        return view.excalidrawAPI || null;
     }
     addText(p) {
-        const id = this.uid();
-        const fs = p.fontSize || 20;
-        const el = this.makeText(id, p.x, p.y, p.text.length * fs * 0.6, p.text, null);
-        el.fontSize = fs;
-        el.textAlign = p.textAlign || "left";
-        this.ea.addElementsToView([el], false, true);
-        return { success: true, id };
+        try {
+            this.ea.setView("first");
+            const id = this.ea.addText(p.x, p.y, p.text);
+            this.ea.addElementsToView(false, true);
+            this._save();
+            return { success: true, id };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     addEllipse(p) {
-        const id = this.uid();
-        const el = this.makeEl("ellipse", p.x, p.y, p.width || 80, p.height || 80);
-        el.backgroundColor = p.backgroundColor || "#40c057";
-        el.roundness = { type: 2 };
-        this.ea.addElementsToView([el], false, true);
-        return { success: true, id };
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const id = this.uid();
+            const ellipse = {
+                id, type: "ellipse", x: p.x, y: p.y, width: p.width || 80, height: p.height || 80, angle: 0,
+                strokeColor: p.strokeColor || "#1e1e1e", backgroundColor: p.backgroundColor || "#40c057",
+                fillStyle: p.fillStyle || "solid", strokeWidth: p.strokeWidth || 2, strokeStyle: "solid",
+                roughness: 0, opacity: 100, groupIds: [], frameId: null, index: "aZ",
+                roundness: { type: 2 }, seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                isDeleted: false, boundElements: [], updated: Date.now(), link: null, locked: false
+            };
+            if (p.text) {
+                const tid = this.uid();
+                ellipse.boundElements = [{ type: "text", id: tid }];
+                const fs = p.fontSize || 16;
+                const textEl = {
+                    id: tid, type: "text", x: p.x, y: p.y + (ellipse.height - fs * 1.25) / 2, width: ellipse.width, height: fs * 1.25,
+                    angle: 0, strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+                    strokeWidth: 1, strokeStyle: "solid", roughness: 1, opacity: 100,
+                    groupIds: [], frameId: null, index: "aZV", roundness: null,
+                    seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                    isDeleted: false, boundElements: null, updated: Date.now(), locked: false, link: null,
+                    text: p.text, rawText: p.text, fontSize: fs, fontFamily: 5,
+                    textAlign: "center", verticalAlign: "middle", containerId: id,
+                    originalText: p.text, autoResize: true, lineHeight: 1.25
+                };
+                elements.push(textEl);
+            }
+            elements.push(ellipse);
+            excAPI.updateScene({ elements, commitToHistory: true });
+            this._save();
+            return { success: true, id };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     addDiamond(p) {
-        const id = this.uid();
-        const el = this.makeEl("diamond", p.x, p.y, p.width || 80, p.height || 60);
-        el.backgroundColor = p.backgroundColor || "#fcc419";
-        el.roundness = { type: 2 };
-        this.ea.addElementsToView([el], false, true);
-        return { success: true, id };
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const id = this.uid();
+            const diamond = {
+                id, type: "diamond", x: p.x, y: p.y, width: p.width || 80, height: p.height || 60, angle: 0,
+                strokeColor: p.strokeColor || "#1e1e1e", backgroundColor: p.backgroundColor || "#fcc419",
+                fillStyle: p.fillStyle || "solid", strokeWidth: p.strokeWidth || 2, strokeStyle: "solid",
+                roughness: 0, opacity: 100, groupIds: [], frameId: null, index: "aZ",
+                roundness: { type: 2 }, seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                isDeleted: false, boundElements: [], updated: Date.now(), link: null, locked: false
+            };
+            if (p.text) {
+                const tid = this.uid();
+                diamond.boundElements = [{ type: "text", id: tid }];
+                const fs = p.fontSize || 16;
+                const textEl = {
+                    id: tid, type: "text", x: p.x, y: p.y + (diamond.height - fs * 1.25) / 2, width: diamond.width, height: fs * 1.25,
+                    angle: 0, strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+                    strokeWidth: 1, strokeStyle: "solid", roughness: 1, opacity: 100,
+                    groupIds: [], frameId: null, index: "aZV", roundness: null,
+                    seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                    isDeleted: false, boundElements: null, updated: Date.now(), locked: false, link: null,
+                    text: p.text, rawText: p.text, fontSize: fs, fontFamily: 5,
+                    textAlign: "center", verticalAlign: "middle", containerId: id,
+                    originalText: p.text, autoResize: true, lineHeight: 1.25
+                };
+                elements.push(textEl);
+            }
+            elements.push(diamond);
+            excAPI.updateScene({ elements, commitToHistory: true });
+            this._save();
+            return { success: true, id };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     addArrow(p) {
-        const id = this.uid();
-        const els = this.allEls();
-        let sx = p.x1 || 0, sy = p.y1 || 0, ex = p.x2 || 100, ey = p.y2 || 100;
-        let sb = null, eb = null;
-        if (p.fromId && p.toId) {
-            const a = els.find((e) => e.id === p.fromId);
-            const b = els.find((e) => e.id === p.toId);
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            if (!p.fromId || !p.toId)
+                return { success: false, error: "Потрібно fromId і toId" };
+            const elements = excAPI.getSceneElements() || [];
+            const a = elements.find((e) => e.id === p.fromId);
+            const b = elements.find((e) => e.id === p.toId);
             if (!a || !b)
-                return { success: false, error: "Не найдены" };
-            const ap = this.bp(a, p.fromSide || "right"), bpt = this.bp(b, p.toSide || "left");
-            sx = ap.x;
-            sy = ap.y;
-            ex = bpt.x;
-            ey = bpt.y;
-            sb = { elementId: p.fromId, mode: "inside", fixedPoint: ap.fixed };
-            eb = { elementId: p.toId, mode: "orbit", fixedPoint: bpt.fixed };
-            if (a.boundElements)
-                a.boundElements.push({ id, type: "arrow" });
-            if (b.boundElements)
-                b.boundElements.push({ id, type: "arrow" });
+                return { success: false, error: "Блоки не знайдено" };
+            const id = this.uid();
+            const ap = this.bp(a, p.fromSide || "right");
+            const bpt = this.bp(b, p.toSide || "left");
+            const arrow = {
+                id, type: "arrow", x: ap.x, y: ap.y,
+                width: Math.abs(bpt.x - ap.x) || 80, height: Math.abs(bpt.y - ap.y) || 80, angle: 0,
+                strokeColor: p.strokeColor || "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+                strokeWidth: p.strokeWidth || 2, strokeStyle: p.strokeStyle || "solid", roughness: 1, opacity: 100,
+                groupIds: [], frameId: null, index: "aZ", roundness: { type: 2 },
+                seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                isDeleted: false, boundElements: [], updated: Date.now(), link: null, locked: false,
+                startBinding: { elementId: p.fromId, mode: "inside", fixedPoint: ap.fixed },
+                endBinding: { elementId: p.toId, mode: "orbit", fixedPoint: bpt.fixed },
+                startArrowhead: null, endArrowhead: p.endArrowhead || "arrow",
+                points: [[0, 0], [bpt.x - ap.x, bpt.y - ap.y]],
+                elbowed: p.elbowed || false, moveMidPointsWithElement: true
+            };
+            // Прив'язки до блоків
+            if (!a.boundElements)
+                a.boundElements = [];
+            a.boundElements.push({ id, type: "arrow" });
+            a.version = (a.version || 0) + 1;
+            a.versionNonce = Math.random() * 1e6 | 0;
+            if (!b.boundElements)
+                b.boundElements = [];
+            b.boundElements.push({ id, type: "arrow" });
+            b.version = (b.version || 0) + 1;
+            b.versionNonce = Math.random() * 1e6 | 0;
+            elements.push(arrow);
+            excAPI.updateScene({ elements, commitToHistory: true });
+            this._save();
+            return { success: true, id };
         }
-        const arrow = this.makeEl("arrow", sx, sy, Math.abs(ex - sx), Math.abs(ey - sy));
-        arrow.startBinding = sb;
-        arrow.endBinding = eb;
-        arrow.startArrowhead = null;
-        arrow.endArrowhead = p.endArrowhead || "arrow";
-        arrow.points = [[0, 0], [ex - sx, ey - sy]];
-        arrow.roundness = { type: 2 };
-        arrow.boundElements = [];
-        arrow.elbowed = p.elbowed || false;
-        this.ea.addElementsToView([arrow], false, true);
-        return { success: true, id };
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     connectObjects(p) {
-        const els = this.allEls();
-        const a = els.find((e) => e.id === p.objectA);
-        const b = els.find((e) => e.id === p.objectB);
-        if (!a || !b)
-            return { success: false, error: "Не найдены" };
-        const id = this.uid();
-        const ap = this.bp(a, p.connectionA), bpt = this.bp(b, p.connectionB);
-        const arrow = this.makeEl("arrow", ap.x, ap.y, Math.abs(bpt.x - ap.x), Math.abs(bpt.y - ap.y));
-        arrow.startBinding = { elementId: p.objectA, mode: "inside", fixedPoint: ap.fixed };
-        arrow.endBinding = { elementId: p.objectB, mode: "orbit", fixedPoint: bpt.fixed };
-        arrow.startArrowhead = p.startArrowHead || "none";
-        arrow.endArrowhead = p.endArrowHead || "arrow";
-        arrow.points = [[0, 0], [bpt.x - ap.x, bpt.y - ap.y]];
-        arrow.roundness = { type: 2 };
-        arrow.boundElements = [];
-        this.ea.addElementsToView([arrow], false, true);
-        if (a.boundElements)
-            a.boundElements.push({ id, type: "arrow" });
-        if (b.boundElements)
-            b.boundElements.push({ id, type: "arrow" });
-        return { success: true, id };
+        try {
+            this.ea.setView("first");
+            const id = this.ea.connectObjects(p.objectA, p.connectionA, p.objectB, p.connectionB);
+            this.ea.addElementsToView(false, true);
+            this._save();
+            return { success: true, id };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     updateElement(p) {
-        const els = this.allEls();
-        const el = els.find((e) => e.id === p.id);
-        if (!el)
-            return { success: false, error: "Не найден" };
-        if (p.x !== undefined)
-            el.x = p.x;
-        if (p.y !== undefined)
-            el.y = p.y;
-        if (p.width !== undefined)
-            el.width = p.width;
-        if (p.height !== undefined)
-            el.height = p.height;
-        if (p.backgroundColor)
-            el.backgroundColor = p.backgroundColor;
-        if (p.strokeColor)
-            el.strokeColor = p.strokeColor;
-        if (p.strokeWidth)
-            el.strokeWidth = p.strokeWidth;
-        if (p.opacity)
-            el.opacity = p.opacity;
-        if (p.link !== undefined) {
-            el.link = p.link;
-            el.hasTextLink = !!p.link;
-        }
-        if (p.text && el.boundElements) {
-            for (const ref of el.boundElements) {
-                if (ref.type === "text") {
-                    const t = els.find((e) => e.id === ref.id);
-                    if (t) {
-                        t.text = p.text;
-                        t.rawText = p.text;
-                        t.originalText = p.text;
-                        if (p.fontSize)
-                            t.fontSize = p.fontSize;
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const el = elements.find((e) => e.id === p.id);
+            if (!el)
+                return { success: false, error: "Не найден" };
+            if (p.x !== undefined)
+                el.x = p.x;
+            if (p.y !== undefined)
+                el.y = p.y;
+            if (p.width !== undefined)
+                el.width = p.width;
+            if (p.height !== undefined)
+                el.height = p.height;
+            if (p.backgroundColor)
+                el.backgroundColor = p.backgroundColor;
+            if (p.strokeColor)
+                el.strokeColor = p.strokeColor;
+            if (p.strokeWidth)
+                el.strokeWidth = p.strokeWidth;
+            if (p.opacity)
+                el.opacity = p.opacity;
+            // Підтримка посилань (link) на елементи
+            if (p.link !== undefined) {
+                el.link = p.link;
+                el.hasTextLink = !!p.link;
+            }
+            // Для стрілок — тільки elbowed, БЕЗ точок!
+            if (el.type === "arrow" && p.elbowed !== undefined) {
+                el.elbowed = p.elbowed;
+            }
+            if (el.type === "arrow" && p.strokeStyle) {
+                el.strokeStyle = p.strokeStyle;
+            }
+            // Збільшуємо version щоб Excalidraw бачив зміни!
+            el.version = (el.version || 0) + 1;
+            el.versionNonce = Math.random() * 1e6 | 0;
+            el.updated = Date.now();
+            // Якщо є текст — оновлюємо або створюємо
+            if (p.text) {
+                // Шуємо прив'язаний текст
+                let textEl = null;
+                if (el.boundElements && el.boundElements.length > 0) {
+                    for (const ref of el.boundElements) {
+                        if (ref.type === "text") {
+                            textEl = elements.find((e) => e.id === ref.id) || null;
+                            break;
+                        }
                     }
                 }
+                const fs = p.fontSize || 16;
+                if (textEl) {
+                    // Оновлюємо існуючий текст
+                    textEl.text = p.text;
+                    textEl.rawText = p.text;
+                    textEl.originalText = p.text;
+                    if (p.fontSize)
+                        textEl.fontSize = fs;
+                }
+                else {
+                    // Створюємо новий текстовий елемент
+                    const tid = this.uid();
+                    el.boundElements = el.boundElements || [];
+                    el.boundElements.push({ type: "text", id: tid });
+                    textEl = {
+                        id: tid, type: "text", x: el.x + (el.width || 0) / 2 - 30, y: el.y + (el.height || 0) / 2 - 10, width: 60, height: fs * 1.25, angle: 0,
+                        strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+                        strokeWidth: 1, strokeStyle: "solid", roughness: 1, opacity: 100,
+                        groupIds: [], frameId: null, index: "aZV", roundness: null,
+                        seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
+                        isDeleted: false, boundElements: null, updated: Date.now(), locked: false, link: null,
+                        text: p.text, rawText: p.text, fontSize: fs, fontFamily: 5,
+                        textAlign: "center", verticalAlign: "middle", containerId: el.id,
+                        originalText: p.text, autoResize: true, lineHeight: 1.25
+                    };
+                    elements.push(textEl);
+                }
             }
+            excAPI.updateScene({ elements });
+            this._save();
+            return { success: true };
         }
-        this.ea.addElementsToView(false, true);
-        return { success: true };
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     deleteElement(p) {
-        const el = this.allEls().find((e) => e.id === p.id);
-        if (!el)
-            return { success: false, error: "Не найден" };
-        el.isDeleted = true;
-        this.ea.addElementsToView(false, true);
-        return { success: true };
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const el = elements.find((e) => e.id === p.id);
+            if (!el)
+                return { success: false, error: "Не найден" };
+            el.isDeleted = true;
+            excAPI.updateScene({ elements });
+            this.ea.addElementsToView(false, true);
+            this._save();
+            return { success: true };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     getElements(p) {
-        const els = this.allEls().filter((e) => !e.isDeleted);
-        const res = els.map((el) => {
-            const item = { id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height };
-            if (el.link) {
-                item.link = el.link;
-                item.hasTextLink = el.hasTextLink;
-            }
-            if (p.includeText && el.boundElements) {
-                for (const ref of el.boundElements) {
-                    if (ref.type === "text") {
-                        const t = this.allEls().find((e) => e.id === ref.id);
-                        if (t)
-                            item.text = t.text;
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const res = elements.filter((e) => !e.isDeleted).map((el) => {
+                const item = { id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height };
+                if (el.link) {
+                    item.link = el.link;
+                    item.hasTextLink = el.hasTextLink;
+                }
+                if (p.includeText && el.boundElements) {
+                    for (const ref of el.boundElements) {
+                        if (ref.type === "text") {
+                            const t = elements.find((e) => e.id === ref.id);
+                            if (t)
+                                item.text = t.text;
+                        }
                     }
                 }
-            }
-            return item;
-        });
-        return { success: true, elements: res };
+                return item;
+            });
+            return { success: true, elements: res };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     getElement(p) {
-        const el = this.allEls().find((e) => e.id === p.id);
-        if (!el || el.isDeleted)
-            return { success: false, error: "Не найден" };
-        return { success: true, element: el };
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const el = elements.find((e) => e.id === p.id);
+            if (!el || el.isDeleted)
+                return { success: false, error: "Не найден" };
+            return { success: true, element: el };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     searchElements(p) {
         var _a;
-        const results = [];
-        for (const el of this.allEls()) {
-            if (el.isDeleted || el.type !== "rectangle" || !el.boundElements)
-                continue;
-            for (const ref of el.boundElements) {
-                if (ref.type === "text") {
-                    const t = this.allEls().find((e) => e.id === ref.id);
-                    if (t && ((_a = t.text) === null || _a === void 0 ? void 0 : _a.toLowerCase().includes(p.query.toLowerCase())))
-                        results.push({ id: el.id, text: t.text });
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            const results = [];
+            for (const el of elements) {
+                if (el.isDeleted || el.type !== "rectangle" || !el.boundElements)
+                    continue;
+                for (const ref of el.boundElements) {
+                    if (ref.type === "text") {
+                        const t = elements.find((e) => e.id === ref.id);
+                        if (t && ((_a = t.text) === null || _a === void 0 ? void 0 : _a.toLowerCase().includes(p.query.toLowerCase())))
+                            results.push({ id: el.id, text: t.text });
+                    }
                 }
             }
+            return { success: true, elements: results };
         }
-        return { success: true, elements: results };
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     buildDiagram(p) {
         return __awaiter(this, void 0, void 0, function* () {
             const ids = [];
-            for (const b of p.blocks) {
-                const id = this.uid();
-                const rect = this.makeEl("rectangle", b.x, b.y, b.width || 150, b.height || 60);
-                rect.backgroundColor = b.backgroundColor || "#74c0fc";
-                rect.roundness = { type: 3, value: 12 };
-                rect.boundElements = [];
-                if (b.text) {
-                    const tid = this.uid();
-                    rect.boundElements.push({ type: "text", id: tid });
-                    this.ea.addElementsToView([this.makeText(tid, b.x, b.y, rect.width, b.text, id)], false, false);
+            try {
+                this.ea.setView("first");
+                for (const b of p.blocks) {
+                    if (b.backgroundColor)
+                        this.ea.style.backgroundColor = b.backgroundColor;
+                    const id = this.ea.addRect(b.x, b.y, b.width || 150, b.height || 60);
+                    if (b.text)
+                        this.ea.addText(b.x + 10, b.y + 10, b.text);
+                    ids.push(id);
                 }
-                this.ea.addElementsToView([rect], false, false);
-                ids.push(id);
-            }
-            if (p.connections) {
-                for (const c of p.connections) {
-                    const fid = this.resolve(c.from, ids, p.blocks);
-                    const tid = this.resolve(c.to, ids, p.blocks);
-                    if (fid && tid)
-                        this.connectObjects({ objectA: fid, connectionA: "right", objectB: tid, connectionB: "left" });
+                if (p.connections) {
+                    for (const c of p.connections) {
+                        const fid = this.resolve(c.from, ids, p.blocks);
+                        const tid = this.resolve(c.to, ids, p.blocks);
+                        if (fid && tid)
+                            this.ea.connectObjects(fid, "right", tid, "left");
+                    }
                 }
+                setTimeout(() => { try {
+                    this.ea.addElementsToView(false, true);
+                }
+                catch (e) { } }, 300);
+                return { success: true, blockIds: ids };
             }
-            this.ea.addElementsToView(false, true);
-            return { success: true, blockIds: ids };
+            catch (e) {
+                return { success: false, error: e.message, blockIds: ids };
+            }
         });
     }
     clearBoard() {
-        for (const el of this.allEls())
-            el.isDeleted = true;
-        this.ea.addElementsToView(false, true);
-        return { success: true };
+        try {
+            this.ea.setView("active");
+            const excAPI = this.getExcalidrawAPI();
+            if (!excAPI)
+                return { success: false, error: "API не знайдено" };
+            const elements = excAPI.getSceneElements() || [];
+            for (const el of elements)
+                el.isDeleted = true;
+            excAPI.updateScene({ elements });
+            this.ea.addElementsToView(false, true);
+            this._save();
+            return { success: true };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     setView(p) {
         var _a, _b;
-        (_b = (_a = this.ea).setView) === null || _b === void 0 ? void 0 : _b.call(_a, p.target);
-        return { success: true };
+        try {
+            (_b = (_a = this.ea).setView) === null || _b === void 0 ? void 0 : _b.call(_a, p.target);
+            return { success: true };
+        }
+        catch (e) {
+            return { success: false, error: e.message };
+        }
     }
     // --- helpers ---
     uid() { return Math.random().toString(36).substring(2, 10) + Date.now().toString(36); }
-    allEls() { var _a, _b; return ((_b = (_a = this.ea).getViewElements) === null || _b === void 0 ? void 0 : _b.call(_a)) || []; }
-    makeEl(type, x, y, w, h) {
-        return {
-            id: this.uid(), type, x, y, width: w, height: h, angle: 0,
-            strokeColor: "#1e1e1e", backgroundColor: "#74c0fc", fillStyle: "solid",
-            strokeWidth: 2, strokeStyle: "solid", roughness: 1, opacity: 100,
-            groupIds: [], frameId: null, index: "aZ", seed: Math.random() * 1e6 | 0,
-            version: 1, versionNonce: Math.random() * 1e6 | 0, isDeleted: false,
-            boundElements: [], updated: Date.now(), link: null, locked: false
-        };
-    }
-    makeText(id, x, y, w, text, cid) {
-        return {
-            id, type: "text", x, y, width: w, height: 30, angle: 0,
-            strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
-            strokeWidth: 1, strokeStyle: "solid", roughness: 1, opacity: 100,
-            groupIds: [], frameId: null, index: "aZV", roundness: null,
-            seed: Math.random() * 1e6 | 0, version: 1, versionNonce: Math.random() * 1e6 | 0,
-            isDeleted: false, boundElements: null, updated: Date.now(), locked: false, link: null, hasTextLink: false,
-            text, rawText: text, fontSize: 16, fontFamily: 5, textAlign: "center", verticalAlign: "middle",
-            containerId: cid, originalText: text, autoResize: true, lineHeight: 1.25
-        };
-    }
     bp(el, side) {
         const cx = el.x + el.width / 2, cy = el.y + el.height / 2;
         if (side === "left")
@@ -442,3 +738,4 @@ class ExcalidrawMCPBridgePlugin extends obsidian.Plugin {
 }
 
 module.exports = ExcalidrawMCPBridgePlugin;
+//# sourceMappingURL=main.js.map
