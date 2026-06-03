@@ -1,314 +1,98 @@
-# Excalidraw MCP Skill
+# Excalidraw MCP — Agent Guide
 
-Цей навик описує як правильно працювати з Excalidraw через MCP інструменти.
+How an LLM should drive Excalidraw boards in Obsidian through this MCP server.
+Tools appear to you as `excalidraw.*` (e.g. `addRect`, `connectObjects`, `eaScript`).
 
----
+## Mental model
 
-## 🚀 Базове використання
-
-### ✅ MCP Статус
-
-**MCP сервер налаштований та підключений!**
-
-Конфігурація знаходиться в: your MCP client config (the `mcpServers` block)
-```json
-{
-  "mcpServers": {
-    "excalidraw": {
-      "command": "node",
-      "args": ["/path/to/mcp-obsidian-excalidraw/server.js"]
-    }
-  }
-}
+```
+you (LLM) ──MCP──▶ server.js ──HTTP :14790──▶ Obsidian plugin ──▶ ExcalidrawAutomate ──▶ board
 ```
 
-**Перевірка що працює:**
-```bash
-# Порты активні (14790 = Bridge, 14791 = MCP):
-netstat -ano | findstr "14790 14791"
-
-# Health check MCP сервера:
-curl http://localhost:14791/health
-```
-
-⚠️ **Якщо LLM каже "немає MCP" або "не знаю":**
-- MCP інструменти доступні через `run_shell_command` з `curl` напряму на порт **14790**
-- Не чекай що MCP інструменти з'являться як нативні — використовуй curl запити!
-
----
-
-### ⚡ КРИТИЧНО: Як підключатись (прочитай ПЕРШИМ!)
-
-**Архітектура працює так:**
-```
-AI (ти) → Obsidian Bridge (порт 14790) → Excalidraw в Obsidian
-                ↑
-          MCP Server (порт 14791) — лише HTTP health check, НЕ для команд!
-```
-
-**Використовуй НАПРЯМУ Obsidian Bridge для всіх команд:**
-```bash
-# ПРАВИЛЬНО — напряму через Bridge:
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" -d '{"action":"addRect", ...}'
-
-# НЕ ПРАЦЮЄ — MCP сервер це лише health check:
-curl -X POST http://localhost:14791/api ...  ← помилка!
-```
-
-**Перед початком роботи ОБОВ'ЯЗКОВО перевір:**
-```bash
-# 1. Obsidian Bridge має бути запущений (порт 14790):
-netstat -ano | findstr "14790"
-
-# 2. Якщо не працює — переконайся що Obsidian відкритий з Excalidraw
-```
-
-**Правило:** Завжди посилай команди на `http://localhost:14790/api` — це єдиний робочий ендпоінт!
-
-### Запуск MCP сервера (для довідки)
-```bash
-node /path/to/mcp-obsidian-excalidraw/server.js
-```
-⚠️ Цей сервер лише проксіює запити до Obsidian Bridge. Команди йдуть напряму на порт **14790**.
-
----
-
-## 📝 КРИТИЧНО: Як працює ТЕКСТ
-
-### Це найважливіша частина — більшість помилок через не розуміння цього!
-
-**Текст — це ОКРЕМИЙ елемент, не частина блоку!**
-
-Excalidraw зберігає текст так:
-```
-Прямокутник (rectangle)
-├── id: "abc123"
-├── boundElements: [{ type: "text", id: "text456" }]
-└── ...
-
-Текст (text)
-├── id: "text456"
-├── containerId: "abc123"       ← прив'язка до блоку
-├── text: "Мій текст"
-└── ...
-```
-
-### ⛔ КРИТИЧНО: Переноси рядків у тексті (прочитай ОБОВ'ЯЗКОВО!)
-
-**НІКОЛИ не використовуй `\\n` (подвійний слеш) у тексті!**
-**Завжди використовуй `\n` (одинарний слеш) для переносів рядків.**
-
-| Що писати | Що буде | Результат |
-|-----------|---------|-----------|
-| `\n` | ✅ Один перенос рядка | Текст на новому рядку |
-| `\\n` | ❌ Буквально `\n` | Побачиш `\n` у тексті! |
-| `\\\n` | ❌ Подвійний слеш + перенос | Побачиш `\` на новому рядку |
-
-**Правило:** У JSON-запитах пиши `\n` — це означає ОДИН перенос рядка.
-
-```bash
-# ✅ ПРАВИЛЬНО — одинарний \n:
-curl -d '{"text":"Рядок 1\nРядок 2\nРядок 3"}'
-
-# ❌ НЕПРАВИЛЬНО — подвійний \\n (побачиш \n у тексті):
-curl -d '{"text":"Рядок 1\\nРядок 2\\nРядок 3"}'
-```
-
-### 🏗 Найкращий підхід: buildDiagram + updateElement
-
-**Для створення нових блоків:**
-1. Спочатку створи блоки через `buildDiagram` з простим текстом (тільки заголовок)
-2. Потім онови кожен блок через `updateElement` з детальним текстом, використовуючи `\n`
-
-**Чому так:** `buildDiagram` автоматично створює прив'язані текстові елементи, а `updateElement` правильно їх оновлює.
-
-```bash
-# Крок 1: Створити блоки
-buildDiagram(blocks=[{"text":"Заголовок", "x":100, "y":100, ...}])
-
-# Крок 2: Оновити з детальним текстом (зверни увагу: \n — одинарний!)
-updateElement(id="блок_id", text="Заголовок\n\n• Пункт 1\n• Пункт 2\n• Пункт 3")
-```
-
-### Правила роботи з текстом:
-
-1. **При створенні блоку** (`addRect`) — текст створюється автоматично якщо передано `text`
-2. **При оновленні** (`updateElement`) — якщо текст є, оновлюється. Якщо немає — створюється новий
-3. **НІКОЛИ не видаляй текстові елементи напряму** — це видалить текст з блоку!
-4. **Порожні текстові елементи** (`text: ""`) — це нормально, не чіпай їх
-5. **Завжди перевіряй результат** через `getElements(includeText=true)` щоб побачити як текст зберігся
-
-### Що робити якщо текст "зник" або містить `\n`:
-
-```bash
-# Просто онови блок з правильним текстом (одинарний \n!)
-updateElement(id="блок_id", text="Новий текст\nз переносами", fontSize=16)
-```
-
----
-
-## 🔗 Посилання (Links) на елементи
-
-### Як працюють посилання
-
-Excalidraw підтримує **Obsidian wiki-посилання** на елементах. Коли ти клікаєш на блок з посиланням — відкривається відповідна нотатка в Obsidian.
-
-**Структура елемента з посиланням:**
-```json
-{
-  "id": "abc123",
-  "type": "rectangle",
-  "link": "[[Animations/MultiAnim - Climb/MultiAnim - Climb]]",
-  "hasTextLink": true,
-  ...
-}
-```
-
-### ✅ Як добавити посилання на елемент
-
-Використовуй `updateElement` з параметром `link`:
-
-```bash
-# Добавити посилання на блок:
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"updateElement","id":"ELEMENT_ID","link":"[[Шлях/До/Файлу]]"}'
-```
-
-**Приклад:**
-```bash
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"updateElement","id":"vqKAi7a4","link":"[[Animations/MultiAnim - Climb/MultiAnim - Climb]]"}'
-```
-
-### 📋 Формат посилань
-
-| Тип | Формат | Приклад |
-|-----|--------|---------|
-| Wiki-link (нотатка) | `[[Назва нотатки]]` | `[[MultiAnim - Climb]]` |
-| Wiki-link з шляхом | `[[Папка/Підпапка/Файл]]` | `[[Animations/MultiAnim - Climb/MultiAnim - Climb]]` |
-| З текстом | `[[Файл\|Текст]]` | `[[MultiAnim - Climb\|Climb Animation]]` |
-
-### ⚠️ Важливо знати
-
-1. **Поле `link`** — містить сам wiki-link рядок
-2. **Поле `hasTextLink`** — автоматично ставиться в `true` коли `link` не null
-3. **Після додавання посилання** — блок стає клікабельним (Ctrl+Click відкриває нотатку)
-4. **Можна добавити посилання на будь-який тип елементу** — rectangle, text, ellipse, arrow, diamond
-
-### 🔍 Перевірка посилання
-
-```bash
-# Отримати елемент і перевірити чи є посилання:
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"getElement","id":"ELEMENT_ID"}'
-
-# У відповідті шукай:
-# "link": "[[...]]"   ← посилання є
-# "link": null        ← посилання немає
-# "hasTextLink": true ← елемент має посилання
-```
-
-### 🗑 Видалення посилання
-
-```bash
-# Щоб видалити посилання — передай null:
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"updateElement","id":"ELEMENT_ID","link":null}'
-```
-
-### 📌 Коли перетягуєш файл на дошку
-
-Коли ти перетягуєш файл з Obsidian на дошку Excalidraw — автоматично створюється текстовий елемент з:
-- `text: "📍Назва файлу"`
-- `rawText: "[[Назва файлу]]"`
-- `link: "[[Назва файлу]]"`
-- `hasTextLink: true`
-
-Це можна відтворити через API:
-```bash
-# Створити текстовий блок з посиланням (аналог drag-and-drop):
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"addText","x":-3000,"y":-1500,"text":"📍MultiAnim Climb"}'
-
-# Потім добавити посилання:
-curl -X POST http://localhost:14790/api -H "Content-Type: application/json" \
-  -d '{"action":"updateElement","id":"TEXT_ID","link":"[[Animations/MultiAnim - Climb/MultiAnim - Climb]]"}'
-```
-
----
-
-## 🔄 Типовий Workflow
-
-```bash
-# 1. Отримати поточні елементи
-getElements(includeText=true)
-
-# 2. Знайти потрібний блок (за текстом або ID)
-searchElements(query="назва")
-
-# 3. Виконати дію
-addRect(...) / updateElement(...) / deleteElement(...)
-
-# 4. Перевірити результат
-getElements(includeText=true)
-```
-
-### ⚠️ Робота зі стрілками (ВАЖЛИВО!)
-Стрілки — це складні елементи. Їхній вигляд (колір, тип лінії, кут) часто не оновлюється візуально одразу після `updateElement`.
-Завжди викликай `refresh` після зміни властивостей стрілки!
-
-```bash
-# Неправильно (стрілка може не змінитись вигляд):
-updateElement(id="arrow1", strokeColor="#ff0000")
-
-# Правильно:
-updateElement(id="arrow1", strokeColor="#ff0000")
-refresh
-```
-
----
-
-## ⚠️ Поширені помилки
-
-| Помилка | Чому | Як виправити |
-|---------|------|--------------|
-| Текст містить `\n` | Використано `\\n` замість `\n` | `updateElement(id, text="...з \n...")` |
-| Текст не з'являється | Блок не має `boundElements` | `updateElement(id, text="...")` |
-| Текст зник | Видалили текстовий елемент | `updateElement(id, text="...")` |
-| Порожні text елементи | Побічний ефект створення | НЕ чіпати, не заважають |
-| Елемент "Не найден" | Дошка не відкрита або змінено ID | Перевірити `getElements` |
-| Стрілка не змінила вигляд | Excalidraw не перемалював | Викликати `refresh` або клікнути |
-| `clearBoard` не видалив | Баг Bridge — ігнорує з першого разу | Повторити `clearBoard` + `refresh` + перевірка |
-| Посилання не працює | `link` є але `hasTextLink: false` | `updateElement(id, link="[[...]]")` ще раз |
-| Ctrl+Click не відкриває | Неправильний формат wiki-link | Перевірити що `link` починається з `[[` |
-
----
-
-## 🎯 Кольорова палітра
-
-| Колір | HEX | Використання |
-|-------|-----|--------------|
-| Блакитний | `#74c0fc` | Стандартні блоки |
-| Жовтий | `#fcc419` | Попередження/категорії |
-| Зелений | `#40c057` | Успіх/активні |
-| Фіолетовий | `#b197fc` | Особливі блоки |
-| Червоний | `#ff6b6b` | Помилки/важливе |
-| Сірий | `#868e96` | Неактивні/фон |
-
----
-
-## 📐 Grid System
-
-Використовуй фіксовану сітку для розміщення:
-
-| Ряд (Y) | Висота (H) | Опис |
-|---------|------------|------|
-| **0** | 60-70 | Заголовки |
-| **80** | 50 | Основні блоки |
-| **140** | 40 | Підкатегорії |
-| **+70** | — | Крок для нових рядів |
-
-**Колонки (X):**
-- Ліва: **20** (W=240)
-- Центр: **280** (W=240)  
-- Права: **540** (W=240)
+- The plugin draws on the **active Excalidraw view** in Obsidian. The user must have
+  an Excalidraw drawing open.
+- Coordinates are scene coordinates: `x, y` is the **top-left** of a shape, `width`/`height`
+  in pixels. X grows right, Y grows down.
+- Element creation tools **return the new element `id`**. Keep ids to connect / edit later.
+
+## Recommended workflow
+
+1. **Target the board**: call `setView` with `{ "target": "active" }` once at the start
+   (or `"first"` for the first open Excalidraw view). Without this, reads can come back
+   empty and edits may not land.
+2. **Inspect** what's there with `getElements` (use filters/fields to keep it small).
+3. **Create / connect / edit**. Use returned ids.
+4. **Verify** with `getElements` again if needed.
+
+## Creating elements
+
+- `addRect` / `addEllipse` / `addDiamond` — `{ x, y, width, height, text?, backgroundColor?, strokeColor?, strokeWidth?, link? }`.
+  If `text` is given it becomes a **bound, centred label** (it stays inside and moves with the shape).
+- `addText` — free text `{ x, y, text, fontSize?, textAlign? }`.
+- `addLine` — `{ points?: [[x,y],…] }` or `{ x1,y1,x2,y2 }`.
+- `buildDiagram` — many blocks + connections in one call:
+  `{ blocks: [{ text, x, y, width?, height?, backgroundColor? }…], connections: [{ from, to, elbowed? }…] }`.
+  `from`/`to` are block **index** (`"0"`) or block **text**.
+
+## Arrows (important)
+
+Two ways:
+
+- **`connectObjects`** — bound arrow between two elements. This is what you usually want.
+  `{ objectA, objectB, connectionA?, connectionB?, endArrowHead?, startArrowHead?, elbowed?, strokeColor?, strokeWidth?, padding?, startBindMode?, endBindMode? }`
+  - `connectionA` / `connectionB` = `left | right | top | bottom | center`. These **pin the
+    arrow to that side** of the element (via fixedPoint). Omit them for automatic routing.
+  - `elbowed: true` → right-angle routing; most reliable for keeping a fixed side.
+  - Arrowheads: `arrow | bar | circle | circle_outline | triangle | triangle_outline | diamond | diamond_outline | none`.
+- **`addArrow`** — by coordinates `{ x1,y1,x2,y2 }` (unbound), or bound with `{ fromId, toId, fromSide?, toSide? }`.
+
+Dash style / colour / width of an existing arrow: set via `updateElement`
+(`strokeStyle: solid|dashed|dotted`, `strokeColor`, `strokeWidth`).
+
+## Reading & searching
+
+- `getElements` — `{ type?, ids?, textContains?, fields?, includeText? }`.
+  - `type`: `"arrow"` or `["rectangle","ellipse"]` — e.g. *"all arrows"*.
+  - `fields`: return only these (e.g. `["id","type","backgroundColor","angle"]`); omit for full data.
+  - `includeText: true` attaches each shape's bound label text.
+- `getElement` — one element (full) by id.
+- `searchElements` — `{ query }` — find elements whose text contains the substring.
+
+## Editing & structure
+
+- `updateElement` — `{ id, …any of: x, y, width, height, angle, backgroundColor, strokeColor,
+  strokeWidth, strokeStyle, fillStyle, roughness, opacity, roundness, text, fontSize,
+  textAlign, link, locked, groupIds, frameId }`. Send only what changes. Changing `text`
+  on a shape updates its bound label.
+- `deleteElement` `{ id }` (also removes the shape's bound text) / `clearBoard`.
+- Grouping, z-order, selection, area queries, cloning → use the generic tools below
+  (`addToGroup`, `moveViewElementToZIndex`, `selectElementsInView`, `getElementsInArea`).
+
+## Styling cheatsheet
+
+`backgroundColor`, `strokeColor` (`#hex`) · `fillStyle`: `hachure | cross-hatch | solid` ·
+`strokeStyle`: `solid | dashed | dotted` · `strokeWidth` · `roughness` (0 clean … 2 sketchy) ·
+`opacity` 0–100 · `roundness` `{type:3}` rounded / `null` sharp · `angle` (radians).
+
+## Full access — the escape hatch
+
+Anything not covered by a dedicated tool (images, frames, Mermaid, groups, z-order,
+export, geometry helpers, …) is reachable directly:
+
+- `eaMethods` — list every available `ExcalidrawAutomate` method + style keys. Call this
+  first when you need something exotic.
+- `eaCall` — `{ method, args?, commit?, loadView? }` — invoke one EA method.
+- `eaScript` — `{ code, commit?, loadView? }` — run JS with `ea`, `view` (current elements)
+  and `plugin` in scope; `return` a value. Example:
+  `"const id = ea.addImage(100,100,'attachment.png'); return id;"`.
+
+Notes: by default both run after loading the board into EA (`loadView`) and commit changes
+(`commit`). Set `commit:false` for read-only scripts.
+
+## Gotchas
+
+- Drawing does nothing → no Excalidraw board is open/active, or `setView` wasn't called.
+- The board file (`*.excalidraw.md`) must **never** be edited directly — always go through
+  these tools.
+- Bound labels are handled for you by `addRect`/`buildDiagram`; don't add separate floating
+  text for shape labels.

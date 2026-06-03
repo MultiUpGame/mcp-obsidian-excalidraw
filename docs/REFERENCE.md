@@ -1,338 +1,107 @@
-# Excalidraw MCP — Повний опис інструментів
-
-Всі інструменти викликаються через MCP протокол.
-
----
-
-## 🔌 MCP Сервер
-
-**Статус:** ✅ Підключений
-**Конфіг:** your MCP client config (the `mcpServers` block)
-**Порт Bridge:** `14790` (основний для команд)
-**Порт MCP:** `14791` (health check)
-
-> ⚠️ **LLM не бачить MCP як нативні інструменти!**
-> Використовуй `run_shell_command` з `curl` на `http://localhost:14790/api`
-
----
-
-## 🟦 addRect
-
-**Створює прямокутник з текстом.**
-
-### Параметри
-| Параметр | Тип | Обов'язково | Опис |
-|----------|-----|-------------|------|
-| `x` | number | ✅ | Позиція X |
-| `y` | number | ✅ | Позиція Y |
-| `width` | number | ✅ | Ширина |
-| `height` | number | ✅ | Висота |
-| `text` | string | ❌ | Текст блоку |
-| `backgroundColor` | string | ❌ | Колір фону (#hex) |
-| `fillStyle` | string | ❌ | Стиль заливки: "solid" (суцільна), "hachure" (штрихи), "cross-hatch" (хрестики), "dots" (точки) |
-| `strokeColor` | string | ❌ | Колір рамки |
-| `strokeWidth` | number | ❌ | Товщина рамки |
-| `fontSize` | number | ❌ | Розмір шрифту |
-
-### Повертає
-```json
-{ "success": true, "id": "abc123" }
-```
-
-### Приклад
-```json
-{
-  "action": "addRect",
-  "x": 100, "y": 100, "width": 200, "height": 80,
-  "text": "Мій блок",
-  "backgroundColor": "#74c0fc"
-}
-```
-
----
-
-## 📝 addText
-
-**Створює вільний текст (без блоку).**
-
-### Параметри
-| Параметр | Тип | Обов'язково | Опис |
-|----------|-----|-------------|------|
-| `x` | number | ✅ | Позиція X |
-| `y` | number | ✅ | Позиція Y |
-| `text` | string | ✅ | Текст |
-| `fontSize` | number | ❌ | Розмір шрифту |
-| `textAlign` | string | ❌ | "left"/"center"/"right" |
-
----
-
-## 🔵 addEllipse
-
-**Створює еліпс/коло.**
-
-### Параметри
-| Параметр | Тип | Обов'язково | Опис |
-|----------|-----|-------------|------|
-| `x` | number | ✅ | Позиція X |
-| `y` | number | ✅ | Позиція Y |
-| `width` | number | ✅ | Ширина |
-| `height` | number | ✅ | Висота |
-| `text` | string | ❌ | Текст всередині |
-| `backgroundColor` | string | ❌ | Колір фону (#hex) |
-| `fillStyle` | string | ❌ | Стиль заливки: "solid" (суцільна), "hachure" (штрихи), "cross-hatch" (хрестики), "dots" (точки) |
-| `strokeColor` | string | ❌ | Колір рамки |
-| `strokeWidth` | number | ❌ | Товщина рамки |
-
----
-
-## 🔶 addDiamond
-
-**Створює ромб.**
-
-### Параметри
-| Параметр | Тип | Обов'язково | Опис |
-|----------|-----|-------------|------|
-| `x` | number | ✅ | Позиція X |
-| `y` | number | ✅ | Позиція Y |
-| `width` | number | ✅ | Ширина |
-| `height` | number | ✅ | Висота |
-| `text` | string | ❌ | Текст всередині |
-| `backgroundColor` | string | ❌ | Колір фону (#hex) |
-| `fillStyle` | string | ❌ | Стиль заливки: "solid" (суцільна), "hachure" (штрихи), "cross-hatch" (хрестики), "dots" (точки) |
-| `strokeColor` | string | ❌ | Колір рамки |
-| `strokeWidth` | number | ❌ | Товщина рамки |
-
----
-
-## ➡️ addArrow
-
-**Створює стрілку з прив'язками до блоків.**
-
-⚠️ **ВАЖЛИВО:** Завжди створює НОВУ стрілку. Прив'язки додаються автоматично.
-
-### Параметри
-| Параметр | Тип | Обов'язково | Опис |
-|----------|-----|-------------|------|
-| `fromId` | string | ✅ | ID початкового блоку |
-| `toId` | string | ✅ | ID кінцевого блоку |
-| `fromSide` | string | ✅ | "left"/"right"/"top"/"bottom" |
-| `toSide` | string | ✅ | Сторона кінцевого блоку |
-| `endArrowhead` | string | ❌ | "arrow"/"dot"/"bar"/"triangle"/"none" |
-| `strokeColor` | string | ❌ | Колір стрілки (#hex) |
-| `strokeWidth` | number | ❌ | Товщина лінії |
-| `strokeStyle` | string | ❌ | "solid" (суцільна), "dashed" (пунктир), "dotted" (крапки) |
-| `elbowed` | boolean | ❌ | true = кутова стрілка, false = пряма |
-
-### Приклад — кутова пунктирна стрілка
-```json
-{
-  "action": "addArrow",
-  "fromId": "block1", "fromSide": "right",
-  "toId": "block2", "toSide": "left",
-  "endArrowhead": "arrow",
-  "strokeStyle": "dashed",
-  "strokeColor": "#ff0000",
-  "elbowed": true
-}
-```
-
----
-
-## 🔗 connectObjects
-
-⚠️ **НЕ ВИКОРИСТОВУЙ!** Використовуй `addArrow` — він кращий і завжди створює нову стрілку.
-
----
-
-## ✏️ updateElement
-
-**Оновлює існуючий елемент (блок, стрілку, текст).**
-
-### ⚠️ ВАЖЛИВО про текст:
-- Якщо блок/стрілка **має** прив'язаний текст → оновлює його
-- Якщо блок/стрілка **НЕ МАЄ** прив'язаного тексту → **створює новий** текстовий елемент
-
-### ⛔ КРИТИЧНО: Переноси рядків
-**Завжди використовуй `\n` (одинарний слеш-n) для переносів рядків!**
-**НІКОЛИ не використовуй `\\n` (подвійний слеш) — це буквально відобразиться як `\n` у тексті.**
-
-```json
-// ✅ ПРАВИЛЬНО:
-{"text": "Рядок 1\nРядок 2\n\n• Пункт 1\n• Пункт 2"}
-
-// ❌ НЕПРАВИЛЬНО (побачиш \n у тексті):
-{"text": "Рядок 1\\nРядок 2"}
-```
-
-### ⚠️ ВАЖЛИВО про стрілки:
-Після зміни візуальних властивостей стрілки (`elbowed`, `strokeColor`, `strokeStyle`) зміни можуть **не відображатися миттєво**.
-Обов'язково виклич `refresh` після зміни стрілки, щоб побачити результат!
-
-### Параметри для блоку
-| Параметр | Тип | Опис |
-|----------|-----|------|
-| `id` | string | ✅ ID елемента |
-| `x`, `y` | number | Позиція |
-| `width`, `height` | number | Розмір |
-| `backgroundColor` | string | Колір фону |
-| `strokeColor` | string | Колір рамки |
-| `strokeWidth` | number | Товщина рамки |
-| `opacity` | number | Прозорість (0-100) |
-| `text` | string | Текст (оновить або створить) |
-| `fontSize` | number | Розмір шрифту |
-
-### Параметри для стрілки
-| Параметр | Тип | Опис |
-|----------|-----|------|
-| `id` | string | ✅ ID стрілки |
-| `strokeColor` | string | Колір стрілки (#hex) |
-| `strokeWidth` | number | Товщина лінії |
-| `strokeStyle` | string | "solid" (суцільна), "dashed" (пунктир), "dotted" (крапки) |
-| `elbowed` | boolean | true = кутова, false = пряма |
-| `text` | string | Текст на стрілці |
-| `fontSize` | number | Розмір шрифту тексту |
-
----
-
-## 🔄 refresh
-
-**Примусово оновлює активну дошку.**
-
-⚠️ **КРИТИЧНО:** Excalidraw часто ігнорує візуальні зміни стрілок (колір, тип лінії, кут) до наступної дії користувача (клік, рух миші). 
-Використовуй `refresh` **ОБОВ'ЯЗКОВО** після `updateElement` для стрілок.
-
-### Порядок дій для зміни стрілки:
-1. `updateElement(id=..., strokeColor="#ff0000")`
-2. `refresh` (чекає ~1.5 сек і перезавантажує вигляд)
-
----
-
-## 🗑 deleteElement
-
-**Видаляє елемент.**
-
-### Параметри
-| Параметр | Тип | Обов'язково |
-|----------|-----|-------------|
-| `id` | string | ✅ |
-
-⚠️ **НЕ видаляй текстові елементи напряму!** Вони прив'язані до блоків.
-
----
-
-## 📋 getElements
-
-**Отримує всі елементи на дошці.**
-
-### Параметри
-| Параметр | Тип | Опис |
-|----------|-----|------|
-| `includeText` | boolean | Якщо true — включає текст блоків |
-
-### Приклад відповіді
-```json
-{
-  "success": true,
-  "elements": [
-    { "id": "abc123", "type": "rectangle", "text": "Мій блок", "x": 100, "y": 100, "width": 200, "height": 80 },
-    { "id": "def456", "type": "text", "text": "Вільний текст", "x": 50, "y": 200 }
-  ]
-}
-```
-
----
-
-## 🔍 searchElements
-
-**Шукає елементи за текстом.**
-
-### Параметри
-| Параметр | Тип | Обов'язково |
-|----------|-----|-------------|
-| `query` | string | ✅ Текст для пошуку |
-
-### Повертає
-```json
-{
-  "success": true,
-  "elements": [
-    { "id": "abc123", "text": "Знайдений текст" }
-  ]
-}
-```
-
----
-
-## 🧹 clearBoard
-
-**Очищає всю дошку.**
-
-⚠️ **Видаляє ВСІ елементи без можливості відновлення!**
-
-### ⚠️ ВАЖЛИВО: clearBoard може не спрацювати з першого разу!
-
-Obsidian Bridge іноді повертає `{"success":true}` але **не видаляє елементи**. Це відомий баг.
-
-**Завжди перевіряй результат:**
-```bash
-# Крок 1: Очистити
-clearBoard
-
-# Крок 2: Перевірити
-getElements(includeText=false)
-# Якщо elements: [] — все ОК
-# Якщо є елементи — виклич clearBoard ще раз!
-```
-
-**Якщо не спрацювало — повтори + refresh:**
-```bash
-clearBoard
-refresh
-getElements(includeText=false)  # перевірка
-```
-
----
-
-## 📐 buildDiagram
-
-**Будує складну діаграму з блоками та зв'язками.**
-
-### Параметри
-| Параметр | Тип | Обов'язково |
-|----------|-----|-------------|
-| `blocks` | array | ✅ Масив блоків |
-| `connections` | array | ❌ Масив зв'язків |
-
-### Структура блоку
-```json
-{
-  "text": "Назва",
-  "x": 100, "y": 100,
-  "width": 200, "height": 60,
-  "backgroundColor": "#74c0fc"
-}
-```
-
-### Структура зв'язку
-```json
-{
-  "from": "Блок 1",
-  "to": "Блок 2",
-  "elbowed": false
-}
-```
-
----
-
-## 🔄 refresh
-
-**Примусово оновлює активну дошку.**
-
-⚠️ **ВАЖЛИВО:** Excalidraw іноді "затримує" перемальовування складних елементів (стрілок, фігур) для оптимізації. Текст оновлюється миттєво, а стрілки можуть залишатися старими до кліку мишкою.
-
-Використовуй `refresh` після зміни стрілок або кольорів, щоб одразу побачити результат.
-
-### Приклад
-```json
-{ "action": "refresh" }
-```
+# Excalidraw MCP — Tool Reference
+
+All tools are invoked over MCP. Required params are marked **bold**. Creation tools
+return `{ success, id }`; reads return `{ success, elements|element }`.
+
+## Shapes
+
+### `addRect` / `addEllipse` / `addDiamond`
+| param | type | notes |
+|-------|------|-------|
+| **x**, **y** | number | top-left corner |
+| **width**, **height** | number | size in px |
+| text | string | bound, centred label |
+| backgroundColor | string | `#hex` |
+| strokeColor | string | `#hex` |
+| strokeWidth | number | |
+| link | string | `[[WikiLink]]` or URL |
+
+### `addText`
+| param | type | notes |
+|-------|------|-------|
+| **x**, **y** | number | |
+| **text** | string | |
+| fontSize | number | |
+| textAlign | `left\|center\|right` | |
+
+### `addLine`
+| param | type | notes |
+|-------|------|-------|
+| points | `[[x,y],…]` | explicit points |
+| x1,y1,x2,y2 | number | shorthand for a 2-point line |
+| strokeColor / strokeWidth / strokeStyle | | `strokeStyle`: `solid\|dashed\|dotted` |
+
+## Arrows
+
+### `connectObjects` — bound arrow between two elements
+| param | type | notes |
+|-------|------|-------|
+| **objectA**, **objectB** | string | element ids |
+| connectionA, connectionB | `left\|right\|top\|bottom\|center` | side to pin to; omit = auto routing |
+| startArrowHead, endArrowHead | enum / null | `arrow\|bar\|circle\|circle_outline\|triangle\|triangle_outline\|diamond\|diamond_outline\|none` (default end = `arrow`) |
+| elbowed | boolean | right-angle routing |
+| strokeColor, strokeWidth | | |
+| padding | number | gap from element edge |
+| startBindMode, endBindMode | `orbit\|inside` | |
+
+### `addArrow`
+| param | type | notes |
+|-------|------|-------|
+| fromId, toId | string | bind between elements (delegates to `connectObjects`) |
+| fromSide, toSide | side enum | when bound |
+| x1,y1,x2,y2 *or* points | number / `[[x,y],…]` | unbound arrow by coordinates |
+| startArrowhead, endArrowhead, elbowed | | |
+
+## Read & search
+
+### `getElements`
+| param | type | notes |
+|-------|------|-------|
+| type | string \| string[] | filter by element type(s) |
+| ids | string[] | only these ids |
+| textContains | string | only elements whose (bound) text contains this |
+| fields | string[] | return only these fields; omit = full element |
+| includeText | boolean | attach bound label text |
+
+### `getElement` `{ id, fields? }` · `searchElements` `{ query }`
+
+## Edit & remove
+
+### `updateElement` — send `id` + only the props to change
+`x, y, width, height, angle, backgroundColor, strokeColor, strokeWidth, strokeStyle,
+fillStyle, roughness, opacity, roundness ({type,value?}), text, fontSize, fontFamily,
+textAlign, verticalAlign, link, locked, groupIds, frameId, index`
+
+### `deleteElement` `{ id }` · `clearBoard {}` · `setView { target: "active"|"first" }`
+
+### `buildDiagram`
+`{ blocks: [{ text, x, y, width?, height?, backgroundColor?, link? }…],
+   connections?: [{ from, to, elbowed? }…] }` — `from`/`to` = block index (`"0"`) or text.
+
+## Generic (full ExcalidrawAutomate access)
+
+### `eaMethods {}`
+Returns `{ methods: [...], styleKeys: [...] }` — the full EA API surface.
+
+### `eaCall`
+| param | type | notes |
+|-------|------|-------|
+| **method** | string | EA method name, e.g. `addImage` |
+| args | any[] | positional args |
+| commit | boolean | commit to board after (default true) |
+| loadView | boolean | load board into EA first (default true) |
+
+### `eaScript`
+| param | type | notes |
+|-------|------|-------|
+| **code** | string | async JS body; `ea`, `view`, `plugin` in scope; `return` a value |
+| commit | boolean | default true |
+| loadView | boolean | default true |
+
+## Value cheatsheet
+- `fillStyle`: `hachure \| cross-hatch \| solid`
+- `strokeStyle`: `solid \| dashed \| dotted`
+- `roughness`: `0` (clean) … `2` (sketchy)
+- `roundness`: `{ "type": 3 }` rounded · `null` sharp
+- `opacity`: `0`–`100` · `angle`: radians
+- colors: `#rrggbb`
