@@ -1,62 +1,124 @@
 # MCP Obsidian Excalidraw
 
-Let an LLM **draw on Excalidraw boards inside Obsidian** through the
-[Model Context Protocol](https://modelcontextprotocol.io).
+Let a large language model **create and edit Excalidraw drawings inside Obsidian**,
+live, through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io).
 
-This is **two pieces that talk to each other**:
+Ask your assistant *"draw a flowchart of the login process"* and watch the boxes,
+arrows and labels appear on the open Excalidraw board — created, styled, connected
+and rearranged by the model.
+
+---
+
+## How it works
+
+The project has **two parts that talk to each other**:
 
 ```
-LLM client (Claude Desktop / Claude Code / Qwen / any MCP client)
-      │  MCP protocol (stdio)
-      ▼
-server.js  ──►  MCP server: exposes tools (addRect, buildDiagram, …)
-      │  HTTP POST  →  http://localhost:14790/api
-      ▼
-Obsidian plugin "MCP Obsidian Excalidraw"
-      │  ExcalidrawAutomate API
-      ▼
-the open Excalidraw board
+ LLM client                server.js                 Obsidian plugin            Excalidraw
+(Claude Desktop /   ──MCP──▶  (MCP server)  ──HTTP──▶  "MCP Obsidian        ──▶  board on screen
+ Claude Code / Qwen)  stdio                :14790      Excalidraw" bridge)        (ExcalidrawAutomate)
 ```
 
-The MCP server has **no intelligence of its own** — it only declares the tools to
-the LLM and forwards each call to the Obsidian plugin, which does the actual drawing.
+1. **`server.js`** — an MCP server. It declares the drawing *tools* to the LLM
+   client and forwards each call over HTTP to the Obsidian plugin. It contains no
+   drawing logic itself.
+2. **The Obsidian plugin** — runs inside Obsidian, listens on `localhost:14790`,
+   and performs the actual drawing through Excalidraw's `ExcalidrawAutomate` API.
+
+You need **both**: the plugin is the engine, the MCP server is the door the model
+knocks on.
+
+---
+
+## Features
+
+- **Create** rectangles, ellipses, diamonds, text, lines and arrows.
+- **Bound labels** — text is properly nested inside shapes (centred, moves with the shape).
+- **Smart arrows** — bind two elements, pin to a specific side (`left/right/top/bottom`),
+  elbow routing, any arrowhead, colour, width and dash style.
+- **Read & search** — list elements with filters (by type, id, text) and choose exactly
+  which fields you want back.
+- **Edit & structure** — update any property, move, recolour, rotate, group, change
+  z-order, delete.
+- **Full Excalidraw access** — a generic escape hatch (`eaScript` / `eaCall`) exposes
+  *every* `ExcalidrawAutomate` method (images, frames, Mermaid, export, …) without
+  needing a dedicated tool for each.
+
+---
 
 ## Requirements
 
-- [Obsidian](https://obsidian.md) (desktop only).
-- The [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin)
-  installed and enabled (this bridge uses its `ExcalidrawAutomate` API).
-- [Node.js](https://nodejs.org) 18+ for the MCP server.
-- An MCP-capable LLM client.
+| | |
+|---|---|
+| [Obsidian](https://obsidian.md) | desktop app (this is desktop-only) |
+| [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) | installed & enabled — **required dependency** |
+| [Node.js](https://nodejs.org) | v18 or newer (to run the MCP server) |
+| An MCP-capable client | Claude Desktop, Claude Code, Qwen, Cursor, … |
 
-## Install
+---
 
-### 1. Install the Obsidian plugin (manual, for now)
+## Installation
 
-Copy the folder `plugin/mcp-obsidian-excalidraw/` (it contains `manifest.json` and
-`main.js`) into your vault:
+It's three things: **(A)** put the plugin in your vault, **(B)** install the MCP
+server, **(C)** point your LLM client at it. Works the same on Windows, macOS and Linux.
+
+### 0. Get the code
+
+```bash
+git clone https://github.com/MultiUpGame/mcp-obsidian-excalidraw.git
+cd mcp-obsidian-excalidraw
+```
+(or download the ZIP from GitHub and unzip it).
+
+### A. Install the Obsidian plugin
+
+Copy the folder **`plugin/mcp-obsidian-excalidraw/`** (it contains `manifest.json`
+and the prebuilt `main.js`) into your vault's plugins folder:
 
 ```
-<your-vault>/.obsidian/plugins/mcp-obsidian-excalidraw/
+<your vault>/.obsidian/plugins/mcp-obsidian-excalidraw/
 ```
 
-Then in Obsidian: **Settings → Community plugins** → turn off Restricted mode →
-enable **"MCP Obsidian Excalidraw"**. You should see a notice that it started on
-port `14790`.
+How to find `<your vault>`: it's the folder you opened in Obsidian. The `.obsidian`
+folder lives inside it (it may be hidden — enable "show hidden files").
 
-> The plugin loads the prebuilt `main.js`. You don't need Node for the plugin —
-> only for the MCP server below.
+- **Windows** example: `C:\Users\You\Documents\MyVault\.obsidian\plugins\`
+- **macOS** example: `/Users/You/Documents/MyVault/.obsidian/plugins/`
+- **Linux** example: `/home/you/MyVault/.obsidian/plugins/`
 
-### 2. Install the MCP server
+Then in Obsidian:
+
+1. **Settings → Community plugins** → turn off *Restricted mode* (if on).
+2. Click **Reload plugins** (or restart Obsidian).
+3. Enable **“MCP Obsidian Excalidraw”**.
+
+You should see a short notice that the bridge started on port `14790`.
+
+> You don't need Node.js for the plugin — `main.js` ships prebuilt. Node is only for
+> the MCP server below.
+
+### B. Install the MCP server
+
+From the project folder:
 
 ```bash
 npm install
 ```
 
-### 3. Register the server in your MCP client
+That's the only build step. (You can test it runs with `npm start`, then stop it —
+normally your MCP client launches it for you.)
 
-Point your client at `server.js`. Example (generic `mcpServers` config used by
-Claude Desktop, Qwen, and others):
+### C. Register the server in your MCP client
+
+Use the **absolute path** to `server.js` in this folder.
+
+**Claude Code** (CLI):
+
+```bash
+claude mcp add --scope user excalidraw -- node /absolute/path/to/mcp-obsidian-excalidraw/server.js
+```
+
+**Claude Desktop / Qwen / Cursor** — add to the client's `mcpServers` config:
 
 ```json
 {
@@ -69,69 +131,102 @@ Claude Desktop, Qwen, and others):
 }
 ```
 
-For Claude Code:
+Config file locations for Claude Desktop:
+- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
 
-```bash
-claude mcp add excalidraw -- node /absolute/path/to/mcp-obsidian-excalidraw/server.js
-```
+Restart (or reconnect) the client so it loads the new server.
 
-The client launches the server automatically over stdio, so you don't run it by
-hand — but you can test it with `npm start`.
+### Done
+
+Open Obsidian, open an Excalidraw drawing, and ask your assistant to draw something.
+
+---
 
 ## Usage
 
-1. Open Obsidian with an Excalidraw board open and the bridge enabled.
-2. In your LLM client, just ask in natural language, e.g.
-   *"Build a diagram with three blocks Frontend, Backend, Database and connect them."*
-   The model picks the right tool and parameters on its own.
+1. Open Obsidian with an **Excalidraw board open and focused**, plugin enabled.
+2. In your LLM client, ask in plain language:
+   - *"Build a diagram: Frontend → Backend → Database, connected with arrows."*
+   - *"Add a red dashed arrow from the Login box to the right side of the Auth box."*
+   - *"List all rectangles and their colours."*
 
-See [`docs/SKILL.md`](docs/SKILL.md), [`docs/REFERENCE.md`](docs/REFERENCE.md) and
-[`docs/EXAMPLES.md`](docs/EXAMPLES.md) for a full agent-facing guide and examples.
+The model picks the right tool and parameters on its own.
+
+> **Tip:** if nothing happens, the model may not have targeted the board yet — it can
+> call `setView active`. The board must be open in Obsidian for drawing to land.
+
+---
 
 ## Tools
 
-| Tool | Description |
-|------|-------------|
-| `addRect` | Rectangle with optional bound text |
-| `addText` | Text element |
-| `addEllipse` | Ellipse / circle |
-| `addDiamond` | Diamond |
-| `addArrow` | Arrow between points or bound to elements |
-| `connectObjects` | Bound arrow between two elements |
-| `updateElement` | Change properties of an existing element |
-| `deleteElement` | Delete an element |
-| `getElements` | List all elements |
-| `getElement` | Get one element by id |
-| `searchElements` | Find elements by their text |
-| `buildDiagram` | Build a multi-block diagram with connections in one call |
-| `clearBoard` | Delete everything on the board |
-| `setView` | Choose the target board (`first` / `active`) |
+| Tool | Purpose |
+|------|---------|
+| `addRect`, `addEllipse`, `addDiamond` | shapes with optional bound label |
+| `addText`, `addLine` | free text / line |
+| `addArrow` | arrow by coordinates, or bound between two elements |
+| `connectObjects` | bound arrow between elements — side pinning, elbow, arrowheads, style |
+| `getElements` | list elements; filter by `type` / `ids` / `textContains`, pick `fields` |
+| `getElement`, `searchElements` | one element by id / find by text |
+| `updateElement` | change any property (position, size, colour, dash, rotation, text, …) |
+| `deleteElement`, `clearBoard` | remove element(s) |
+| `setView` | target the `active` / `first` Excalidraw board |
+| `buildDiagram` | build a multi-block diagram with connections in one call |
+| **`eaMethods`** | list every available `ExcalidrawAutomate` method (discovery) |
+| **`eaCall`** | call any EA method directly (images, frames, groups, z-order, export, …) |
+| **`eaScript`** | run arbitrary EA code — the escape hatch for anything not covered above |
 
-## Ports
+The last three give the model access to the **full** Excalidraw Automate API
+(~140 methods) without a bespoke tool for each.
 
-| Component | Port | Purpose |
-|-----------|------|---------|
-| Obsidian bridge | `14790` | HTTP API the MCP server posts to |
-| MCP server | `14791` | Vestigial HTTP health check (not used for commands) |
+---
 
-## Security note
+## Security
 
-⚠️ The plugin currently opens an **unauthenticated HTTP server on port 14790 with
-`Access-Control-Allow-Origin: *`**. Anything on your machine (or local network)
-can send it commands, including `clearBoard`. Treat this as a local dev tool. A
-proper fix (bind to `127.0.0.1` + a shared token) is recommended before relying
-on it — and is required to pass the Obsidian community-plugin review.
+⚠️ The plugin opens an **unauthenticated HTTP server on `localhost:14790`** with
+`Access-Control-Allow-Origin: *`. Anything running on your machine (or local network)
+can send it commands, including `clearBoard`, and `eaScript` runs arbitrary code in
+the Obsidian context. Treat this as a **local development tool**. Do not expose port
+14790 to untrusted networks. A future hardening step is to bind to `127.0.0.1` and
+require a shared token.
+
+---
 
 ## Build from source
 
-The plugin's `main.js` is prebuilt and committed for manual install. To rebuild
-it from `plugin/mcp-obsidian-excalidraw/main.ts`:
+The plugin's `main.js` is committed prebuilt so you can install without a toolchain.
+To rebuild it from `plugin/mcp-obsidian-excalidraw/main.ts`:
 
 ```bash
 npm install
 npm run build      # rollup → plugin/mcp-obsidian-excalidraw/main.js
 ```
 
+---
+
+## Project layout
+
+```
+mcp-obsidian-excalidraw/
+├── server.js                         # MCP server (run by your LLM client)
+├── package.json / rollup.config.mjs  # deps + plugin build config
+├── plugin/mcp-obsidian-excalidraw/
+│   ├── main.ts                        # plugin source
+│   ├── main.js                        # prebuilt plugin (copy this into your vault)
+│   └── manifest.json
+└── docs/                             # agent-facing usage guide & examples
+```
+
+---
+
+## Roadmap
+
+- Fix `addMermaid` (text → diagram) wiring.
+- Expose SVG / PDF export and `importSVG` as first-class tools.
+- Optional auth (localhost bind + token) and BRAT / community-store distribution.
+
+---
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE) © MultiUpGame
