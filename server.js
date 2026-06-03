@@ -188,12 +188,17 @@ server.registerTool(
     description: "Создает привязанную стрелку между двумя элементами",
     inputSchema: {
       objectA: z.string().describe("ID первого элемента"),
-      connectionA: z.enum(["top", "bottom", "left", "right"]).describe("Сторона первого элемента"),
+      connectionA: z.enum(["top", "bottom", "left", "right", "center"]).optional().describe("Сторона первого элемента (фиксируется через fixedPoint). Не указывать = авто (orbit)"),
       objectB: z.string().describe("ID второго элемента"),
-      connectionB: z.enum(["top", "bottom", "left", "right"]).describe("Сторона второго элемента"),
-      startArrowHead: z.enum(["none", "arrow", "dot", "bar"]).optional(),
-      endArrowHead: z.enum(["none", "arrow", "dot", "bar"]).optional(),
-      numberOfPoints: z.number().optional().describe("Количество узлов маршрутизации"),
+      connectionB: z.enum(["top", "bottom", "left", "right", "center"]).optional().describe("Сторона второго элемента"),
+      startArrowHead: z.enum(["arrow", "bar", "circle", "circle_outline", "triangle", "triangle_outline", "diamond", "diamond_outline", "none"]).nullable().optional(),
+      endArrowHead: z.enum(["arrow", "bar", "circle", "circle_outline", "triangle", "triangle_outline", "diamond", "diamond_outline", "none"]).nullable().optional(),
+      elbowed: z.boolean().optional().describe("Угловатая (ломаная) стрелка"),
+      strokeColor: z.string().optional().describe("Цвет (#hex)"),
+      strokeWidth: z.number().optional(),
+      padding: z.number().optional().describe("Отступ от элемента"),
+      startBindMode: z.enum(["orbit", "inside"]).optional(),
+      endBindMode: z.enum(["orbit", "inside"]).optional(),
     },
   },
   async (params) => {
@@ -268,13 +273,17 @@ server.registerTool(
   "getElements",
   {
     title: "Получить элементы",
-    description: "Возвращает список всех элементов на доске",
+    description: "Возвращает элементы доски. Можно фильтровать и выбирать поля.",
     inputSchema: {
-      includeText: z.boolean().optional().describe("Включить текст элементов"),
+      type: z.union([z.string(), z.array(z.string())]).optional().describe("Фильтр по типу: 'arrow', 'rectangle', или массив типов"),
+      ids: z.array(z.string()).optional().describe("Только элементы с этими id"),
+      textContains: z.string().optional().describe("Только элементы, чей текст содержит подстроку"),
+      fields: z.array(z.string()).optional().describe("Вернуть только эти поля (напр. ['id','type','backgroundColor','angle']). Без указания — полный набор"),
+      includeText: z.boolean().optional().describe("Добавить привязанный текст"),
     },
   },
-  async ({ includeText }) => {
-    const result = await sendToObsidian("getElements", { includeText });
+  async (params) => {
+    const result = await sendToObsidian("getElements", params);
     return {
       content: [{ type: "text", text: JSON.stringify(result.elements || [], null, 2) }]
     };
@@ -382,6 +391,82 @@ server.registerTool(
     return {
       content: [{ type: "text", text: result.success ? `Выбрана доска: ${target}` : `Ошибка: ${result.error}` }]
     };
+  }
+);
+
+// --- addLine ---
+server.registerTool(
+  "addLine",
+  {
+    title: "Добавить линию",
+    description: "Создает линию по точкам",
+    inputSchema: {
+      points: z.array(z.array(z.number())).optional().describe("Массив точек [[x,y],...]"),
+      x1: z.number().optional(), y1: z.number().optional(),
+      x2: z.number().optional(), y2: z.number().optional(),
+      strokeColor: z.string().optional(),
+      strokeWidth: z.number().optional(),
+      strokeStyle: z.enum(["solid", "dashed", "dotted"]).optional(),
+    },
+  },
+  async (params) => {
+    const result = await sendToObsidian("addLine", params);
+    return { content: [{ type: "text", text: result.success ? `Создана линия: ${result.id}` : `Ошибка: ${result.error}` }] };
+  }
+);
+
+// ============================================================
+// GENERIC — полный доступ к ExcalidrawAutomate (для всего, чего нет в инструментах выше)
+// ============================================================
+
+// --- eaMethods: справочник доступных методов EA ---
+server.registerTool(
+  "eaMethods",
+  {
+    title: "Список методов EA",
+    description: "Возвращает все доступные методы ExcalidrawAutomate и ключи style. Используй перед eaCall/eaScript, чтобы узнать что доступно.",
+    inputSchema: {},
+  },
+  async () => {
+    const result = await sendToObsidian("eaMethods");
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+  }
+);
+
+// --- eaCall: вызвать любой метод EA ---
+server.registerTool(
+  "eaCall",
+  {
+    title: "Вызвать метод EA",
+    description: "Вызывает любой метод ExcalidrawAutomate напрямую. Для возможностей, которых нет в специализированных инструментах (addImage, addFrame, addMermaid, группы, z-index, экспорт и т.д.). Список методов — через eaMethods.",
+    inputSchema: {
+      method: z.string().describe("Имя метода EA, напр. 'addImage'"),
+      args: z.array(z.any()).optional().describe("Аргументы метода по порядку"),
+      commit: z.boolean().optional().describe("Закоммитить в доску после (по умолч. true)"),
+      loadView: z.boolean().optional().describe("Загрузить элементы доски в EA перед вызовом (по умолч. true)"),
+    },
+  },
+  async (params) => {
+    const result = await sendToObsidian("ea_call", params);
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+  }
+);
+
+// --- eaScript: выполнить произвольный EA-скрипт ---
+server.registerTool(
+  "eaScript",
+  {
+    title: "Выполнить EA-скрипт",
+    description: "Выполняет произвольный JS-код с доступом к ExcalidrawAutomate. В теле доступны: ea (API), view (текущие элементы), plugin. Верни результат через return. Это 'запасной ход' для любой операции, которой нет среди инструментов. Пример code: \"const id=ea.addImage(100,100,'path.png'); return id;\"",
+    inputSchema: {
+      code: z.string().describe("Тело JS-функции (async). Доступны ea, view, plugin. Возвращай данные через return."),
+      commit: z.boolean().optional().describe("Закоммитить в доску после (по умолч. true)"),
+      loadView: z.boolean().optional().describe("Загрузить элементы доски в EA перед запуском (по умолч. true)"),
+    },
+  },
+  async (params) => {
+    const result = await sendToObsidian("eaScript", params);
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   }
 );
 
